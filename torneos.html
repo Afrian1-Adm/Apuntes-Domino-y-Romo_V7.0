@@ -6006,10 +6006,21 @@ async function adminPausarSeleccionRotando(partidaId){
   if(error)throw error;
   if(!Array.isArray(jugadores)||jugadores.length!==4)
    throw new Error('La selección debe tener exactamente cuatro jugadores.');
-  const opciones=jugadores.map((p,i)=>(i+1)+'. '+nombreId(p.jugador_id)).join('\n');
+  // Si el jugador ya fue pausado desde la clasificación, sugerirlo.
+  const {data:estados,error:errorEstados}=await sb
+   .from('torneo_v2_participantes')
+   .select('jugador_id,pausado')
+   .eq('torneo_id',torneoActual.id)
+   .in('jugador_id',jugadores.map(j=>j.jugador_id));
+  if(errorEstados)throw errorEstados;
+  const pausados=new Set((estados||[]).filter(p=>p.pausado).map(p=>p.jugador_id));
+  const opciones=jugadores.map((p,i)=>(i+1)+'. '+nombreId(p.jugador_id)+
+    (pausados.has(p.jugador_id)?' (ya pausado)':'')).join('\n');
+  const candidatos=jugadores.map((j,i)=>pausados.has(j.jugador_id)?i+1:null).filter(Boolean);
   const respuesta=window.prompt(
    '¿Cuál jugador se retiró?\n\n'+opciones+
-   '\n\nEscribe su número (1-4) para pausar la selección, o Cancela para volver.'
+   '\n\nEscribe su número (1-4) para pausar la selección, o Cancela para volver.',
+   candidatos.length===1?String(candidatos[0]):''
   );
   if(respuesta===null)return;
   const numero=Number(String(respuesta).trim());
