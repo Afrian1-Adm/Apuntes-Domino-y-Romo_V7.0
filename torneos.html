@@ -5718,12 +5718,10 @@ async function renderRotandoMesasActuales(participantes){
   let action='';
 
   if(partida.pausa_administrativa){
-   action=partida.pausa_reanudacion_solicitada
-    ?'<div class="rotando-current-wait">⏳ Reanudación solicitada. Esperando que los cuatro jugadores estén libres.</div>'
-    :esAdmin
+   action=esAdmin
     ?`<button class="btn amber rotando-current-btn"
-       onclick="adminReanudarSeleccionRotando('${partida.id}')">▶ Reanudar selección</button>`
-    :'<div class="rotando-current-wait">⏸ Selección pausada por administración</div>';
+       onclick="adminCerrarSeleccionRotando('${partida.id}')">⛔ Cerrar definitivamente</button>`
+    :'<div class="rotando-current-wait">⏸ Selección detenida por ausencia</div>';
   }else if(partida.estado==='pendiente'||(partida.estado==='en_curso'&&!partida.mesa_id)){
    action=puede
     ?`<button class="btn amber rotando-current-btn"
@@ -5740,13 +5738,11 @@ async function renderRotandoMesasActuales(participantes){
   if(esAdmin&&!partida.pausa_administrativa&&!partida.mesa_id
      &&['pendiente','en_curso'].includes(partida.estado)){
    action+=`<button class="btn secondary rotando-current-btn"
-     onclick="adminPausarSeleccionRotando('${partida.id}')">⏸ Pausar selección</button>`;
+     onclick="adminPausarSeleccionRotando('${partida.id}')">⛔ Cerrar selección sin jugar</button>`;
   }
 
   const status=partida.pausa_administrativa
-    ?(partida.pausa_reanudacion_solicitada
-        ?'<span class="rotando-ready-badge">⏳ Reanudación en espera</span>'
-        :'<span class="rotando-ready-badge">⏸ Selección pausada</span>')
+    ?'<span class="rotando-ready-badge">⏸ Selección detenida</span>'
     :partida.estado==='en_curso'&&partida.mesa_id
     ?'<span class="rotando-live-badge">● En curso</span>'
     :'<span class="rotando-ready-badge">Lista para jugar</span>';
@@ -5972,7 +5968,7 @@ async function adminCambiarPausaRotando(jugadorId,pausar){
  if(cambiosPausaEnCurso.has(jugadorId))return;
  const nombre=nombreId(jugadorId);
  const aviso=pausar
-  ?'¿Pausar a '+nombre+'?\n\nNo se le asignarán nuevas rotaciones. Si ya tiene una mesa asignada, podrá terminarla normalmente. Sus puntos se conservan.'
+  ?'¿Pausar a '+nombre+'?\n\nLas selecciones sin mesa se cerrarán definitivamente y no se le asignarán nuevas rotaciones. Se conservarán las mesas con manos y todos sus resultados.'
   :'¿Reactivar a '+nombre+'?\n\nVolverá a estar disponible para las próximas rotaciones. Las partidas anteriores no cambiarán.';
  if(!confirm(aviso))return;
  cambiosPausaEnCurso.add(jugadorId);
@@ -5983,7 +5979,7 @@ async function adminCambiarPausaRotando(jugadorId,pausar){
    p_pausar:Boolean(pausar)
   });
   await refrescarDetalle();
-  if(pausar&&data?.mesa_ya_asignada){
+  if(pausar&&data?.mesa_ya_asignada&&!(data?.selecciones_canceladas>0)){
    alert(nombre+' quedó pausado para nuevas rotaciones. Su mesa ya asignada continúa sin cambios.');
   }
  }catch(e){errorMsg(e)}
@@ -5991,7 +5987,7 @@ async function adminCambiarPausaRotando(jugadorId,pausar){
 }
 
 // Gestión administrativa de una selección creada, ANTES de abrir mesa.
-// Pausar no cancela la partida; conserva los cuatro integrantes.
+// Cierre de selecciones sin mesa: conserva resultados anteriores.
 const seleccionActualizandose=new Set();
 async function adminPausarSeleccionRotando(partidaId){
  if(!esAdmin||!torneoActual||torneoActual.modalidad!=='rotando_frente')return;
@@ -6019,7 +6015,7 @@ async function adminPausarSeleccionRotando(partidaId){
   const candidatos=jugadores.map((j,i)=>pausados.has(j.jugador_id)?i+1:null).filter(Boolean);
   const respuesta=window.prompt(
    '¿Cuál jugador se retiró?\n\n'+opciones+
-   '\n\nEscribe su número (1-4) para pausar la selección, o Cancela para volver.',
+   '\n\nEscribe su número (1-4) para cerrar esta selección sin jugar, o Cancela para volver.',
    candidatos.length===1?String(candidatos[0]):''
   );
   if(respuesta===null)return;
@@ -6028,8 +6024,8 @@ async function adminPausarSeleccionRotando(partidaId){
    throw new Error('Selecciona un número válido del 1 al 4.');
   const ausente=jugadores[numero-1];
   if(!window.confirm(
-   '¿Pausar esta selección y marcar a '+nombreId(ausente.jugador_id)+
-   ' como ausente?\n\nSe conservarán las parejas. Los otros jugadores podrán entrar en futuras rotaciones.'
+   '¿Cerrar definitivamente esta selección y marcar a '+nombreId(ausente.jugador_id)+
+   ' como ausente?\n\nSe conservará el historial. Los demás jugadores podrán entrar en futuras rotaciones.'
   ))return;
   seleccionActualizandose.add(partidaId);
   await rpc('torneo_v2_admin_pausar_seleccion',{
@@ -6040,18 +6036,19 @@ async function adminPausarSeleccionRotando(partidaId){
  finally{seleccionActualizandose.delete(partidaId)}
 }
 
-async function adminReanudarSeleccionRotando(partidaId){
+// Cierre definitivo de selección abandonada: no se reanuda.
+async function adminCerrarSeleccionRotando(partidaId){
  if(!esAdmin||!torneoActual||torneoActual.modalidad!=='rotando_frente')return;
  if(seleccionActualizandose.has(partidaId))return;
  if(!window.confirm(
-  '¿Reanudar esta selección con sus cuatro jugadores originales?\n\n'+
-  'Todos deben estar disponibles y debe haber un cupo libre. No se perderán resultados.'
+  '¿Cerrar definitivamente esta selección sin jugar?\n\n'+
+  'Los jugadores activos quedarán libres para futuros cruces. '+
+  'No se eliminarán manos ni resultados de partidas anteriores.'
  ))return;
  seleccionActualizandose.add(partidaId);
  try{
-  const resultado=await rpc('torneo_v2_admin_solicitar_reanudacion',{p_partida_id:partidaId});
+  await rpc('torneo_v2_admin_cancelar_seleccion',{p_partida_id:partidaId});
   await refrescarDetalle();
-  if(resultado?.en_espera)alert(resultado.message);
  }catch(e){errorMsg(e)}
  finally{seleccionActualizandose.delete(partidaId)}
 }
