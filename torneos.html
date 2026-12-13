@@ -4384,14 +4384,33 @@ async function retirarme(){
 
 async function adminAgregarJugador(){
  const id=document.getElementById('adminAddJugador')?.value;
- if(!id)return;
+ if(!id||!esAdmin)return;
+ const esTardia=torneoActual.estado==='en_curso'
+    &&torneoActual.modalidad==='rotando_frente'
+    &&(torneoActual.configuracion?.rotando_modo||'completo')==='completo';
+ if(torneoActual.estado==='en_curso'&&!esTardia)return;
+ if(esTardia){
+  const num=Number(document.getElementById('rotandoJugadoresActuales')?.value)||0;
+  const meta=num>=4?rotandoObjetivoCompleto(num):0;
+  const nuevaMeta=num>=4?rotandoObjetivoCompleto(num+1):0;
+  const nombre=nombreId(id);
+  if(!confirm(
+   '¿Incorporar a '+nombre+' al torneo ya iniciado?\\n\\n'+
+   'El jugador participará en las próximas rotaciones y NO se cambiarán las mesas abiertas.\\n'+
+   'La Rotación Completa cambiará de '+meta+' a '+nuevaMeta+
+   ' partidas por jugador.\\n\\nConfirmar inscripción tardía.'
+  ))return;
+ }
+ const boton=document.getElementById('adminAddJugadorBtn');
+ if(boton)boton.disabled=true;
  try{
-  await rpc('torneo_v2_admin_inscribir',{
+  await rpc(esTardia?'torneo_v2_admin_inscribir_tarde':'torneo_v2_admin_inscribir',{
    p_torneo_id:torneoActual.id,
    p_jugador_id:id
   });
   await refrescarDetalle();
  }catch(e){errorMsg(e)}
+ finally{if(boton&&boton.isConnected)boton.disabled=false;}
 }
 
 async function adminQuitarJugador(id){
@@ -5527,6 +5546,28 @@ async function renderRotando(){
       :`Rotación Completa · ${objetivo} PJ objetivo`}
     </strong>
    </div>`;
+
+
+  // Reusar el selector administrativo existente; sin nuevas pantallas.
+  // La autorización y la reprogramación futura se validan en Supabase.
+  if(torneoActual.estado==='en_curso'&&esAdmin&&modo==='completo'){
+   const libres=perfiles.filter(p=>
+    !participantes.some(x=>x.jugador_id===p.id)&&
+    (!p.estado||p.estado==='aprobado')
+   );
+   if(libres.length){
+    html+=`
+     <div class="form-grid" style="margin-bottom:12px">
+      <input type="hidden" id="rotandoJugadoresActuales" value="${n}">
+      <select id="adminAddJugador" aria-label="Jugador pendiente de inscripción">
+       <option value="">Agregar jugador como administrador…</option>
+       ${libres.map(p=>`<option value="${p.id}">${esc(nombrePerfil(p))}</option>`).join('')}
+      </select>
+      <button type="button" id="adminAddJugadorBtn" class="btn green"
+       onclick="adminAgregarJugador()">➕ Agregar</button>
+     </div>`;
+   }
+  }
 
   html+=await renderTablaRotando();
 
