@@ -5670,10 +5670,11 @@ async function renderRotandoMesasActuales(participantes){
  );
 
  const esperando=(participantes||[])
-  .filter(p=>!idsActivos.has(p.jugador_id))
+  .filter(p=>!p.pausado && !idsActivos.has(p.jugador_id))
   .map(p=>nombreId(p.jugador_id));
 
- const maxMesas=Math.max(Math.floor(n/4),1);
+ const disponibles=(participantes||[]).filter(p=>!p.pausado).length;
+ const maxMesas=Math.max(Math.floor(disponibles/4),current.length);
 
  const ordenadas=[...current].sort((a,b)=>{
   const aMia=(byMatch.get(a.id)||[])
@@ -5858,6 +5859,10 @@ async function renderTablaRotando(){
  const rows=(stats||[]).sort((a,b)=>
   b.pg-a.pg || b.eficiencia-a.eficiencia || b.diferencia-a.diferencia || b.pf-a.pf
  );
+ const pausaPorJugador=new Map(participantes.map(p=>[p.jugador_id,Boolean(p.pausado)]));
+ const puedeAdministrarPausa=esAdmin&&torneoActual.estado==='en_curso'
+  &&torneoActual.modalidad==='rotando_frente'
+  &&(torneoActual.configuracion?.rotando_modo||'completo')==='completo';
 
  const finalizadas=(partidas||[]).filter(p=>
   p.estado==='finalizada' && !p.es_desempate
@@ -5915,12 +5920,18 @@ async function renderTablaRotando(){
    <div class="mobile-ranking">
     ${rows.map((r,i)=>{
      const completados=companeros.get(r.jugador_id)?.size||0;
+     const estaPausado=pausaPorJugador.get(r.jugador_id)===true;
 
      return `
       <div class="rank-card">
        <span class="rank ${i===0?'r1':i===1?'r2':i===2?'r3':''}">${i+1}</span>
        <div>
-        <div class="rank-card-name">${esc(nombreId(r.jugador_id))}</div>
+        <div class="rank-card-name">${esc(nombreId(r.jugador_id))}${estaPausado?' · ⏸ Pausado':''}</div>
+        ${puedeAdministrarPausa?`
+         <button type="button" class="btn secondary sm"
+          onclick="adminCambiarPausaRotando('${r.jugador_id}',${estaPausado?'false':'true'})">
+          ${estaPausado?'▶ Reactivar':'⏸ Pausar'}
+         </button>`:''}
         <div class="rank-card-meta">
          PJ ${r.pj}/${objetivoPJ} · PG ${r.pg} · PP ${r.pp} · Dif. ${r.diferencia>0?'+':''}${r.diferencia}
         </div>
@@ -5936,6 +5947,33 @@ async function renderTablaRotando(){
     }).join('')}
    </div>
   </div>`;
+}
+
+// Pausa reversible: las mesas en curso siguen funcionando con sus jugadores.
+const cambiosPausaEnCurso=new Set();
+async function adminCambiarPausaRotando(jugadorId,pausar){
+ if(!esAdmin||torneoActual?.estado!=='en_curso'
+   ||torneoActual?.modalidad!=='rotando_frente'
+   ||(torneoActual?.configuracion?.rotando_modo||'completo')!=='completo')return;
+ if(cambiosPausaEnCurso.has(jugadorId))return;
+ const nombre=nombreId(jugadorId);
+ const aviso=pausar
+  ?'¿Pausar a '+nombre+'?\n\nNo se le asignarán nuevas rotaciones. Si ya tiene una mesa asignada, podrá terminarla normalmente. Sus puntos se conservan.'
+  :'¿Reactivar a '+nombre+'?\n\nVolverá a estar disponible para las próximas rotaciones. Las partidas anteriores no cambiarán.';
+ if(!confirm(aviso))return;
+ cambiosPausaEnCurso.add(jugadorId);
+ try{
+  const data=await rpc('torneo_v2_admin_pausar_jugador',{
+   p_torneo_id:torneoActual.id,
+   p_jugador_id:jugadorId,
+   p_pausar:Boolean(pausar)
+  });
+  await refrescarDetalle();
+  if(pausar&&data?.mesa_ya_asignada){
+   alert(nombre+' quedó pausado para nuevas rotaciones. Su mesa ya asignada continúa sin cambios.');
+  }
+ }catch(e){errorMsg(e)}
+ finally{cambiosPausaEnCurso.delete(jugadorId)}
 }
 
 /* ============================================================
