@@ -628,7 +628,7 @@ BEGIN
     );
 
 END;
-$function$
+$function$;
 
 
 -- No finalizar automáticamente con jugadores pendientes por pausa.
@@ -756,5 +756,4 @@ BEGIN
     RETURN NULL;
 
 END;
-$function$
-
+$function$;
