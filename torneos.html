@@ -5718,7 +5718,9 @@ async function renderRotandoMesasActuales(participantes){
   let action='';
 
   if(partida.pausa_administrativa){
-   action=esAdmin
+   action=partida.pausa_reanudacion_solicitada
+    ?'<div class="rotando-current-wait">⏳ Reanudación solicitada. Esperando que los cuatro jugadores estén libres.</div>'
+    :esAdmin
     ?`<button class="btn amber rotando-current-btn"
        onclick="adminReanudarSeleccionRotando('${partida.id}')">▶ Reanudar selección</button>`
     :'<div class="rotando-current-wait">⏸ Selección pausada por administración</div>';
@@ -5742,7 +5744,9 @@ async function renderRotandoMesasActuales(participantes){
   }
 
   const status=partida.pausa_administrativa
-    ?'<span class="rotando-ready-badge">⏸ Selección pausada</span>'
+    ?(partida.pausa_reanudacion_solicitada
+        ?'<span class="rotando-ready-badge">⏳ Reanudación en espera</span>'
+        :'<span class="rotando-ready-badge">⏸ Selección pausada</span>')
     :partida.estado==='en_curso'&&partida.mesa_id
     ?'<span class="rotando-live-badge">● En curso</span>'
     :'<span class="rotando-ready-badge">Lista para jugar</span>';
@@ -6034,8 +6038,9 @@ async function adminReanudarSeleccionRotando(partidaId){
  ))return;
  seleccionActualizandose.add(partidaId);
  try{
-  await rpc('torneo_v2_admin_reanudar_seleccion',{p_partida_id:partidaId});
+  const resultado=await rpc('torneo_v2_admin_solicitar_reanudacion',{p_partida_id:partidaId});
   await refrescarDetalle();
+  if(resultado?.en_espera)alert(resultado.message);
  }catch(e){errorMsg(e)}
  finally{seleccionActualizandose.delete(partidaId)}
 }
