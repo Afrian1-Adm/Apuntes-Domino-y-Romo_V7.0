@@ -1240,19 +1240,17 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
                 console.warn('No se pudo crear el respaldo temporal de sesión:', storageError);
             }
 
-            // Fuerza una segunda escritura en el almacenamiento configurado por
-            // Supabase antes de navegar. Es idempotente para la misma sesión.
+            // signInWithPassword ya almacena la sesión en Supabase JS.
+            // No llamar setSession otra vez: reutilizar el mismo refresh token
+            // podría rotarlo y dejar obsoleto el respaldo entre pantallas.
             try {
-                await supabase.auth.setSession({
-                    access_token: sesion.access_token,
-                    refresh_token: sesion.refresh_token
-                });
-            } catch (setSessionError) {
-                console.warn('No se pudo reafirmar la sesión antes de abrir el lobby:', setSessionError);
+                localStorage.removeItem('modo_invitado');
+            } catch (storageError) {
+                // El navegador puede restringir almacenamiento. No convertir
+                // un login exitoso en error por un ajuste no esencial.
+                console.warn('No se pudo limpiar el modo invitado:', storageError);
             }
-
             mostrarMensaje('Acceso correcto. Abriendo el lobby…', 'success');
-            localStorage.removeItem('modo_invitado');
 
             const passwordInput = document.getElementById('login-password');
             if (passwordInput) {
@@ -1267,7 +1265,9 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
 
             forzarEntradaLobby();
         } catch (error) {
-            mostrarMensaje(mensajeErrorAuth(error, 'No fue posible iniciar sesión.'), 'error');
+            // Registrar el error real sin incluir datos de acceso ni contraseñas.
+            console.error('[LOGIN] No fue posible completar el acceso:', error?.code || error?.name || 'Error', error?.message || '');
+            mostrarMensaje(mensajeErrorAuth(error, 'No fue posible completar el acceso. Inténtalo otra vez.'), 'error');
         } finally {
             cambiarCargaBoton(boton, false);
         }
