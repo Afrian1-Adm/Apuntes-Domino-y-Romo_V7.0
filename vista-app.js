@@ -251,10 +251,30 @@
         html.style.removeProperty('--app-mobile-scale');
     }
 
+    // En modo PWA instalado el lienzo no debe permitir arrastre lateral
+    // ni pinch zoom; la navegación normal sigue siendo vertical.
+    // En Chrome como página web se conserva el zoom por accesibilidad.
+    const viewportOriginal = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || null;
+    function fijarLienzoPWA(activar) {
+        const html = document.documentElement;
+        html.classList.toggle('app-vertical-scroll-only', activar);
+
+        const viewport = document.querySelector('meta[name="viewport"]');
+        if (!viewport) return;
+        if (activar) {
+            viewport.setAttribute('content',
+                'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover');
+        } else if (viewportOriginal) {
+            viewport.setAttribute('content', viewportOriginal);
+        }
+    }
+
     function aplicar() {
         const html = document.documentElement;
+        const pwaMovil = esAppInstalada() && esDispositivoMovil();
+        fijarLienzoPWA(pwaMovil);
 
-        if (!esAppInstalada() || !esDispositivoMovil()) {
+        if (!pwaMovil) {
             limpiarEscala();
             restaurarMediaQueries();
             actualizarBoton();
@@ -324,6 +344,20 @@
         estilo.id = 'app-view-styles';
         estilo.textContent = `
             html.app-viewport-corregido { overflow-x: hidden; }
+            /* Solo la PWA instalada: página fija de ancho, scroll vertical.
+               No ocultar ni bloquear el desplazamiento hacia arriba/abajo. */
+            html.app-vertical-scroll-only {
+                width: 100%;
+                max-width: 100%;
+                overflow-x: hidden !important;
+                overscroll-behavior-x: none;
+                touch-action: pan-y;
+            }
+            html.app-vertical-scroll-only body {
+                overflow-x: clip !important;
+                overscroll-behavior-x: none;
+                touch-action: pan-y;
+            }
             html, body { min-height: 100%; min-height: 100dvh; }
             html.app-fullscreen-capable body {
                 min-height: 100dvh;
