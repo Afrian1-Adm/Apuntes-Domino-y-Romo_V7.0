@@ -945,7 +945,7 @@
 const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt6YnNsZnd1cHp3Y3ptanFmamVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNDI1MzksImV4cCI6MjEwMjcxODUzOX0.qeeh2FV3zKRet-jRMVvJUwBm9jYHsLbWSYWIao574qc';
 
-    var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.dominoAuthStorageSeguro, persistSession: true } });
 
     function actualizarTemaLogin() {
         const claro = document.documentElement.classList.contains('light-mode');
@@ -1167,23 +1167,34 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
         return new URL('lobby.html', window.location.href).href;
     }
 
+    function mostrarEntradaManualLobby() {
+        const aviso = document.getElementById('auth-message');
+        if (!aviso) return;
+        aviso.textContent = 'Acceso confirmado. Si no se abre el lobby automáticamente, ';
+        aviso.className = 'auth-message success';
+        const enlace = document.createElement('a');
+        enlace.href = destinoLobby();
+        enlace.textContent = 'abre el lobby aquí';
+        enlace.style.textDecoration = 'underline';
+        enlace.style.fontWeight = '700';
+        aviso.appendChild(enlace);
+        aviso.appendChild(document.createTextNode('.'));
+    }
+
     function forzarEntradaLobby() {
         if (!redireccionLobbyPendiente || redireccionLobbyEnCurso) return;
         redireccionLobbyEnCurso = true;
-
         try {
             window.location.replace(destinoLobby());
+        } catch (error) {
+            // Algunos contenedores PWA bloquean la navegación programática.
+            // Es un problema de navegación, no de contraseña ni de sesión.
+            console.warn('[LOGIN] La navegación automática fue bloqueada:', error?.name || 'Error');
+            mostrarEntradaManualLobby();
         } finally {
-            // Si el navegador (por ejemplo, el gestor de contraseñas) bloquea
-            // temporalmente la navegación, permitimos reintentarlo al recuperar foco.
-            window.setTimeout(() => {
-                redireccionLobbyEnCurso = false;
-                if (redireccionLobbyPendiente) {
-                    try {
-                        window.location.replace(destinoLobby());
-                    } catch (_) {}
-                }
-            }, 350);
+            // No programar un segundo replace inmediato: Chrome puede
+            // bloquear redirecciones en ráfaga o volver al login por el historial.
+            window.setTimeout(() => { redireccionLobbyEnCurso = false; }, 350);
         }
     }
 
@@ -1210,6 +1221,7 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
 
         const email = document.getElementById('login-email').value.trim();
         const password = document.getElementById('login-password').value;
+        let etapa = 'autenticación';
 
         try {
             const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -1219,6 +1231,7 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
                 return;
             }
 
+            etapa = 'persistencia de sesión';
             const sesion = data?.session || null;
             if (!sesion?.access_token || !sesion?.refresh_token) {
                 mostrarMensaje('El acceso fue aceptado, pero no se pudo conservar la sesión. Inténtalo nuevamente.', 'error');
@@ -1250,12 +1263,17 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
                 // un login exitoso en error por un ajuste no esencial.
                 console.warn('No se pudo limpiar el modo invitado:', storageError);
             }
-            mostrarMensaje('Acceso correcto. Abriendo el lobby…', 'success');
+            etapa = 'navegación al lobby';
+            mostrarEntradaManualLobby();
 
             const passwordInput = document.getElementById('login-password');
             if (passwordInput) {
-                passwordInput.value = '';
-                passwordInput.blur();
+                try {
+                    passwordInput.value = '';
+                    passwordInput.blur();
+                } catch (error) {
+                    console.warn('[LOGIN] No se pudo ocultar el campo de clave:', error?.name || 'Error');
+                }
             }
 
             redireccionLobbyPendiente = true;
@@ -1266,8 +1284,13 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
             forzarEntradaLobby();
         } catch (error) {
             // Registrar el error real sin incluir datos de acceso ni contraseñas.
-            console.error('[LOGIN] No fue posible completar el acceso:', error?.code || error?.name || 'Error', error?.message || '');
-            mostrarMensaje(mensajeErrorAuth(error, 'No fue posible completar el acceso. Inténtalo otra vez.'), 'error');
+            console.error('[LOGIN] Falló la etapa', etapa, error?.code || error?.name || 'Error', error?.message || '');
+            const codigoTecnico = String(error?.code || error?.name || 'error_desconocido')
+                .replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+            mostrarMensaje(
+                mensajeErrorAuth(error, 'No se completó el acceso (' + etapa + ', código ' + codigoTecnico + ').'),
+                'error'
+            );
         } finally {
             cambiarCargaBoton(boton, false);
         }

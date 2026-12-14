@@ -1,3 +1,51 @@
+// Compartir un almacenamiento de Auth tolerante a restricciones de la PWA.
+// Supabase sigue validando los tokens; este objeto nunca concede permisos.
+(function prepararAlmacenamientoSesion() {
+    const soloMemoria = new Map();
+    const leer = (tipo, clave) => {
+        try {
+            const almacen = tipo === 'session' ? window.sessionStorage : window.localStorage;
+            return almacen?.getItem(clave) ?? null;
+        } catch (_) {
+            return null;
+        }
+    };
+    const eliminar = (tipo, clave) => {
+        try {
+            const almacen = tipo === 'session' ? window.sessionStorage : window.localStorage;
+            almacen?.removeItem(clave);
+        } catch (_) {}
+    };
+    window.dominoAuthStorageSeguro = {
+        getItem(clave) {
+            // Un token guardado como alternativa en sessionStorage es más
+            // reciente que uno antiguo que no pudo sobrescribirse en localStorage.
+            return leer('session', clave) ?? leer('local', clave) ?? soloMemoria.get(clave) ?? null;
+        },
+        setItem(clave, valor) {
+            try {
+                window.localStorage.setItem(clave, valor);
+                eliminar('session', clave);
+                soloMemoria.delete(clave);
+                return;
+            } catch (_) {}
+            try {
+                window.sessionStorage.setItem(clave, valor);
+                soloMemoria.delete(clave);
+                return;
+            } catch (_) {}
+            // Último recurso únicamente durante la página actual.
+            soloMemoria.set(clave, valor);
+            console.warn('[AUTH] El dispositivo no permitió guardar una sesión persistente.');
+        },
+        removeItem(clave) {
+            soloMemoria.delete(clave);
+            eliminar('session', clave);
+            eliminar('local', clave);
+        }
+    };
+})();
+
 (function instalarRespaldoSesionAuth() {
     const HANDOFF_KEY = 'domino_auth_handoff_v1';
     const MAX_AGE_MS = 15 * 60 * 1000;
@@ -439,7 +487,7 @@
 
         if ('serviceWorker' in navigator && esServidorSeguro) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js?v=114', {
+                navigator.serviceWorker.register('./sw.js?v=115', {
                     scope: './',
                     updateViaCache: 'none'
                 })
@@ -469,7 +517,7 @@
                     recargaPorActualizacion = true;
 
                     try {
-                        const clave = 'domino_sw_controller_reload_v114';
+                        const clave = 'domino_sw_controller_reload_v115';
                         if (sessionStorage.getItem(clave) === '1') return;
                         sessionStorage.setItem(clave, '1');
                     } catch (_) {}

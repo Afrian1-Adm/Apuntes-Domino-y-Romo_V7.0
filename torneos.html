@@ -2937,7 +2937,7 @@ const SUPABASE_ANON_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYm
 
 const sb =
     window.supabaseClient ||
-    window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.dominoAuthStorageSeguro, persistSession: true } });
 
 if (!window.supabaseClient && sb) {
     window.supabaseClient = sb;

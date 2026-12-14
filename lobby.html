@@ -2099,7 +2099,7 @@
 
     var supabase =
         window.supabaseClient ||
-        window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.dominoAuthStorageSeguro, persistSession: true } });
 
     if (!window.supabaseClient) {
         window.supabaseClient = supabase;
@@ -2530,30 +2530,16 @@
 
         let session = null;
         try {
+            // Esperar al recuperador compartido evita consumir dos veces el
+            // mismo refresh token desde verificaciones simultáneas.
+            await window.dominoAuthHandoffReady;
             const resultado = await supabase.auth.getSession();
             session = resultado?.data?.session || null;
-        } catch (error) {
-            console.warn('No se pudo leer la sesión guardada:', error);
-        }
-
-        // Fallback para dispositivos donde la sesión se autentica correctamente
-        // pero localStorage no la conserva durante la navegación.
-        if (!session) {
-            try {
-                const raw = sessionStorage.getItem('domino_auth_handoff_v1');
-                const handoff = raw ? JSON.parse(raw) : null;
-                const vigente = handoff?.created_at && (Date.now() - Number(handoff.created_at) < 15 * 60 * 1000);
-
-                if (vigente && handoff?.access_token && handoff?.refresh_token) {
-                    const restaurada = await supabase.auth.setSession({
-                        access_token: handoff.access_token,
-                        refresh_token: handoff.refresh_token
-                    });
-                    session = restaurada?.data?.session || null;
-                }
-            } catch (error) {
-                console.warn('No se pudo restaurar la sesión temporal:', error);
+            if (!session && window.dominoRestaurarSesionTemporal) {
+                session = await window.dominoRestaurarSesionTemporal(supabase) || null;
             }
+        } catch (error) {
+            console.warn('No se pudo verificar la sesión del lobby:', error);
         }
 
         if (session) {
@@ -2569,7 +2555,10 @@
             return true;
         }
 
-        if (localStorage.getItem('modo_invitado') === 'true') {
+        let modoInvitado = false;
+        try { modoInvitado = localStorage.getItem('modo_invitado') === 'true'; }
+        catch (_) {}
+        if (modoInvitado) {
             mostrarModoInvitado();
             return true;
         }
@@ -2579,11 +2568,14 @@
     }
 
         async function cargarPerfil() {
-            const perfilCache = localStorage.getItem('cache_perfil');
-            if (perfilCache) {
-                perfilUsuario = JSON.parse(perfilCache);
-                pintarDatosPerfilUI();
-            }
+            // La caché del perfil es opcional y no debe bloquear el login.
+            try {
+                const perfilCache = localStorage.getItem('cache_perfil');
+                if (perfilCache) {
+                    perfilUsuario = JSON.parse(perfilCache);
+                    pintarDatosPerfilUI();
+                }
+            } catch (_) {}
 
             const { data, error } = await supabase
                 .from('perfiles')
@@ -2593,7 +2585,8 @@
 
             if (!error && data) {
                 perfilUsuario = data;
-                localStorage.setItem('cache_perfil', JSON.stringify(data));
+                try { localStorage.setItem('cache_perfil', JSON.stringify(data)); }
+                catch (_) {}
                 pintarDatosPerfilUI();
             }
         }

@@ -969,7 +969,7 @@
 
         var supabase =
             window.supabaseClient ||
-            window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: window.dominoAuthStorageSeguro, persistSession: true } });
 
         if (!window.supabaseClient && supabase) {
             window.supabaseClient = supabase;
