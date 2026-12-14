@@ -1167,23 +1167,34 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
         return new URL('lobby.html', window.location.href).href;
     }
 
+    function mostrarEntradaManualLobby() {
+        const aviso = document.getElementById('auth-message');
+        if (!aviso) return;
+        aviso.textContent = 'Acceso confirmado. Si no se abre el lobby automáticamente, ';
+        aviso.className = 'auth-message success';
+        const enlace = document.createElement('a');
+        enlace.href = destinoLobby();
+        enlace.textContent = 'abre el lobby aquí';
+        enlace.style.textDecoration = 'underline';
+        enlace.style.fontWeight = '700';
+        aviso.appendChild(enlace);
+        aviso.appendChild(document.createTextNode('.'));
+    }
+
     function forzarEntradaLobby() {
         if (!redireccionLobbyPendiente || redireccionLobbyEnCurso) return;
         redireccionLobbyEnCurso = true;
-
         try {
             window.location.replace(destinoLobby());
+        } catch (error) {
+            // Algunos contenedores PWA bloquean la navegación programática.
+            // Es un problema de navegación, no de contraseña ni de sesión.
+            console.warn('[LOGIN] La navegación automática fue bloqueada:', error?.name || 'Error');
+            mostrarEntradaManualLobby();
         } finally {
-            // Si el navegador (por ejemplo, el gestor de contraseñas) bloquea
-            // temporalmente la navegación, permitimos reintentarlo al recuperar foco.
-            window.setTimeout(() => {
-                redireccionLobbyEnCurso = false;
-                if (redireccionLobbyPendiente) {
-                    try {
-                        window.location.replace(destinoLobby());
-                    } catch (_) {}
-                }
-            }, 350);
+            // No programar un segundo replace inmediato: Chrome puede
+            // bloquear redirecciones en ráfaga o volver al login por el historial.
+            window.setTimeout(() => { redireccionLobbyEnCurso = false; }, 350);
         }
     }
 
@@ -1250,12 +1261,16 @@ const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
                 // un login exitoso en error por un ajuste no esencial.
                 console.warn('No se pudo limpiar el modo invitado:', storageError);
             }
-            mostrarMensaje('Acceso correcto. Abriendo el lobby…', 'success');
+            mostrarEntradaManualLobby();
 
             const passwordInput = document.getElementById('login-password');
             if (passwordInput) {
-                passwordInput.value = '';
-                passwordInput.blur();
+                try {
+                    passwordInput.value = '';
+                    passwordInput.blur();
+                } catch (error) {
+                    console.warn('[LOGIN] No se pudo ocultar el campo de clave:', error?.name || 'Error');
+                }
             }
 
             redireccionLobbyPendiente = true;
