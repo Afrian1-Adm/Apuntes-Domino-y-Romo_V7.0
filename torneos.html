@@ -3643,13 +3643,36 @@ async function inicializar(){
   }
  }
 
- const {data:{session}}=await sb.auth.getSession();
+ // Esperar la restauración de sesión del mismo cliente usado por el lobby.
+ // No interpretar una carrera de carga como cierre de sesión.
+ let session=null;
+ let errorDeSesion=null;
+ try{
+  await window.dominoAuthHandoffReady;
+  const consulta=await sb.auth.getSession();
+  session=consulta?.data?.session||null;
+  errorDeSesion=consulta?.error||null;
+  if(!session&&window.dominoRestaurarSesionTemporal){
+   session=await window.dominoRestaurarSesionTemporal(sb)||null;
+   if(session)errorDeSesion=null;
+  }
+ }catch(error){
+  errorDeSesion=error;
+  console.warn('[TORNEOS] No se pudo verificar sesión:',error);
+ }
 
  if(!session){
-  try{localStorage.removeItem(SESSION_CACHE_KEY)}catch(e){}
+  const falloTemporal=!!errorDeSesion||navigator.onLine===false;
+  if(!falloTemporal){
+   try{localStorage.removeItem(SESSION_CACHE_KEY)}catch(e){}
+  }
+  usuario=null;
+  perfil=null;
+  esAdmin=false;
   document.documentElement.classList.remove('torneos-cached-admin');
-  document.getElementById('sesionBox').innerHTML=`
-   <div class="notice warn">Debes iniciar sesión para utilizar Torneos.</div>`;
+  document.getElementById('sesionBox').innerHTML=falloTemporal
+   ?'<div class="notice warn">No se pudo comprobar tu sesión. Revisa la conexión y pulsa Actualizar.</div>'
+   :'<div class="notice warn">Tu sesión no está activa. <a href="login.html">Iniciar sesión</a> para acceder a Torneos.</div>';
   document.getElementById('crearBox').classList.add('hidden');
   document.getElementById('crearToggleWrap')?.classList.add('hidden');
   limpiarHomeVisualSinSesion();
