@@ -1,53 +1,56 @@
 (function instalarRespaldoSesionAuth() {
     const HANDOFF_KEY = 'domino_auth_handoff_v1';
     const MAX_AGE_MS = 15 * 60 * 1000;
+    let pendiente = null;
 
-    async function restaurarSesionTemporal() {
+    async function restaurarSesionTemporal(preferido) {
         const path = String(window.location.pathname || '').toLowerCase();
-        if (path.endsWith('/login.html') || path.endsWith('/index.html') || path.endsWith('/')) return;
-
-        let handoff = null;
+        if (path.endsWith('/login.html') || path.endsWith('/index.html') || path.endsWith('/')) return null;
+        let handoff;
         try {
             const raw = sessionStorage.getItem(HANDOFF_KEY);
             handoff = raw ? JSON.parse(raw) : null;
-        } catch (_) {
-            return;
-        }
+        } catch (_) { return null; }
 
         if (!handoff?.created_at || Date.now() - Number(handoff.created_at) > MAX_AGE_MS) {
             try { sessionStorage.removeItem(HANDOFF_KEY); } catch (_) {}
-            return;
+            return null;
         }
+        if (!handoff.access_token || !handoff.refresh_token) return null;
 
-        if (!handoff?.access_token || !handoff?.refresh_token) return;
-
-        // Las páginas crean el cliente Supabase en sus scripts inline. Esperamos
-        // brevemente a que esté disponible y solo restauramos si no hay sesión.
-        for (let intento = 0; intento < 40; intento += 1) {
-            const cliente = window.supabase;
-            if (cliente?.auth?.getSession && cliente?.auth?.setSession) {
-                try {
-                    const actual = await cliente.auth.getSession();
-                    if (!actual?.data?.session) {
-                        await cliente.auth.setSession({
-                            access_token: handoff.access_token,
-                            refresh_token: handoff.refresh_token
-                        });
-                    }
-                } catch (error) {
-                    console.warn('No se pudo restaurar la sesión temporal de la PWA:', error);
-                }
-                return;
-            }
+        // window.supabase es el SDK. El cliente real está en supabaseClient.
+        const obtenerCliente = () => {
+            const cliente = preferido || window.supabaseClient;
+            return cliente?.auth?.getSession && cliente?.auth?.setSession ? cliente : null;
+        };
+        let cliente = obtenerCliente();
+        for (let i = 0; !cliente && i < 40; i += 1) {
             await new Promise(resolve => window.setTimeout(resolve, 50));
+            cliente = obtenerCliente();
+        }
+        if (!cliente) return null;
+        try {
+            const actual = await cliente.auth.getSession();
+            if (actual?.data?.session) return actual.data.session;
+            const respuesta = await cliente.auth.setSession({
+                access_token: handoff.access_token,
+                refresh_token: handoff.refresh_token
+            });
+            if (respuesta?.error) throw respuesta.error;
+            return respuesta?.data?.session || null;
+        } catch (error) {
+            console.warn('No se pudo restaurar la sesión de la PWA:', error);
+            return null;
         }
     }
-
-    // Empezar cuanto antes; el bucle espera a que cada página cree su cliente.
-    restaurarSesionTemporal();
-    window.addEventListener('DOMContentLoaded', () => {
-        restaurarSesionTemporal();
-    });
+    function recuperarUnaVez(cliente) {
+        if (pendiente) return pendiente;
+        pendiente = restaurarSesionTemporal(cliente).finally(() => { pendiente = null; });
+        return pendiente;
+    }
+    window.dominoAuthHandoffReady = recuperarUnaVez();
+    window.dominoRestaurarSesionTemporal = cliente => recuperarUnaVez(cliente);
+    window.addEventListener('DOMContentLoaded', () => { recuperarUnaVez(); });
 })();
 
 (function () {
