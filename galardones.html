@@ -1265,12 +1265,24 @@
                 details: error?.details || null,
                 hint: error?.hint || null
             });
-            estadoCargaGalardones(
-                error?.code === 'GALARDONES_SESION_REQUERIDA'
-                    ? 'Inicia sesión en el lobby para consultar Galardones'
-                    : 'No se pudieron actualizar los Galardones. Revisa la conexión.',
-                true
-            );
+            const necesitaSesion = error?.code === 'GALARDONES_SESION_REQUERIDA';
+            estadoCargaGalardones(necesitaSesion ? 'Sesión requerida' : 'Error de lectura', true);
+            // Evitar mostrar “Calculando...” indefinidamente si no existe caché.
+            if (!firmaGalardonesRenderizada) {
+                const anual = document.getElementById('cuerpo-ranking-anual');
+                if (anual) {
+                    const mensaje = necesitaSesion
+                        ? 'Vuelve al lobby e inicia sesión para consultar los Galardones.'
+                        : 'No fue posible cargar los datos. Comprueba la conexión y vuelve a abrir Galardones.';
+                    const fila = document.createElement('tr');
+                    const celda = document.createElement('td');
+                    celda.colSpan = 4;
+                    celda.style.textAlign = 'center';
+                    celda.textContent = mensaje;
+                    fila.appendChild(celda);
+                    anual.replaceChildren(fila);
+                }
+            }
             return false;
         }
     }
