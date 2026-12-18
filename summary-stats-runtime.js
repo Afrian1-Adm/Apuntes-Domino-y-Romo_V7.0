@@ -126,32 +126,70 @@
             if (originalDatos.__resumenServidor) return;
 
             const obtenerDatosResumidos = async function () {
-                const [perfilesRes, partidasRes, parejasRes] = await Promise.all([
-                    cliente.from('perfiles').select('*'),
-                    cliente
-                        .from('partidas_resumen')
-                        .select('mesa_id,mesa_created_at,fecha_final,limite_puntos,jugador1_id,jugador2_id,jugador3_id,jugador4_id,cuenta_tabla_general,torneo_v2_id,puntos_pareja1,puntos_pareja2,rondas,ganador,es_lisa,diferencial,clutch_winner_team')
-                        .eq('cuenta_tabla_general', true)
-                        .order('fecha_final', { ascending: true })
-                        .order('mesa_id', { ascending: true }),
-                    cliente.from('v_top_10_parejas').select('*')
-                ]);
+                // El runtime se inyecta en la cabecera antes de Galardones:
+                // nunca consultar perfiles ni sobrescribir cache con respuesta
+                // anónima mientras el login de la PWA se está restaurando.
+                if (typeof window.confirmarSesionGalardones === 'function') {
+                    await window.confirmarSesionGalardones();
+                } else {
+                    if (window.dominoAuthHandoffReady) await window.dominoAuthHandoffReady;
+                    const { data, error } = await cliente.auth.getSession();
+                    if (error) throw error;
+                    if (!data?.session) {
+                        throw new Error('Inicia sesión antes de consultar Galardones.');
+                    }
+                }
 
+                const perfilesRes = await cliente.from('perfiles').select('*');
                 if (perfilesRes.error) throw perfilesRes.error;
-                if (partidasRes.error) {
-                    console.warn('[RESUMEN] Galardones usa temporalmente el historial por manos:', partidasRes.error);
+                if (!Array.isArray(perfilesRes.data) || perfilesRes.data.length === 0) {
+                    throw new Error('Galardones no recibió los perfiles del club.');
+                }
+
+                // Un resumen equivale a una partida finalizada y es mucho más
+                // liviano que repetir el objeto mesa por cada mano. Paginar
+                // explícitamente evita perder resultados al superar 1,000.
+                const TAMANO = 1000;
+                const resumenes = [];
+                try {
+                    for (let inicio = 0; inicio < 100000; inicio += TAMANO) {
+                        const { data: pagina, error } = await cliente
+                            .from('partidas_resumen')
+                            .select('mesa_id,mesa_created_at,fecha_final,limite_puntos,jugador1_id,jugador2_id,jugador3_id,jugador4_id,cuenta_tabla_general,torneo_v2_id,puntos_pareja1,puntos_pareja2,rondas,ganador,es_lisa,diferencial,clutch_winner_team')
+                            .eq('cuenta_tabla_general', true)
+                            .order('fecha_final', { ascending: true })
+                            .order('mesa_id', { ascending: true })
+                            .range(inicio, inicio + TAMANO - 1);
+                        if (error) throw error;
+                        if (!Array.isArray(pagina)) throw new Error('Respuesta inesperada del resumen de partidas.');
+                        resumenes.push(...pagina);
+                        if (pagina.length < TAMANO) break;
+                        if (inicio + TAMANO >= 100000) {
+                            throw new Error('El resumen excede el límite seguro de lectura.');
+                        }
+                    }
+                } catch (error) {
+                    // Fuente alternativa original: manos oficiales completas.
+                    console.warn('[RESUMEN] No se pudo obtener el resumen, usando manos:', error?.message || error);
                     window._galardonesResumenGlobal = null;
                     return originalDatos();
                 }
 
-                const resumenes = partidasRes.data || [];
-                window._galardonesResumenGlobal = resumenes;
+                // Esta vista es opcional. Su fallo no debe bloquear Galardones.
+                let parejas = null;
+                try {
+                    const resultado = await cliente.from('v_top_10_parejas').select('*');
+                    if (!resultado.error) parejas = resultado.data;
+                } catch (error) {
+                    console.warn('[RESUMEN] Vista de parejas no disponible:', error?.message || error);
+                }
 
+                window._galardonesResumenGlobal = resumenes;
                 return {
-                    perfiles: perfilesRes.data || [],
+                    perfiles: perfilesRes.data,
                     manos: resumenes.map(resumenAMano),
                     diferencialView: null,
-                    topParejasView: parejasRes.error ? null : parejasRes.data,
+                    topParejasView: parejas,
                     topRachasView: null,
                     jugadorSemanaView: null
                 };
