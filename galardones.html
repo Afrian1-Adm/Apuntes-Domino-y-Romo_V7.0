@@ -1027,9 +1027,16 @@
     const SUPABASE_URL = 'https://kzbslfwupzwczmjqfjem.supabase.co';
     const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt6YnNsZnd1cHp3Y3ptanFmamVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcxNDI1MzksImV4cCI6MjEwMjcxODUzOX0.qeeh2FV3zKRet-jRMVvJUwBm9jYHsLbWSYWIao574qc';
 
+    // Compartir exactamente el mismo almacenamiento de sesión del Login,
+    // Lobby, Torneos y Mesas (incluido respaldo de sessionStorage en PWA).
     const db =
         window.supabaseClient ||
-        window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            auth: {
+                storage: window.dominoAuthStorageSeguro,
+                persistSession: true
+            }
+        });
 
     if (!window.supabaseClient && db) {
         window.supabaseClient = db;
@@ -1038,6 +1045,36 @@
     const GALARDONES_CACHE_KEY = 'domino_cache_galardones_v7';
     let temporizadorActualizacionGalardones = null;
     let firmaGalardonesRenderizada = '';
+
+    function estadoCargaGalardones(mensaje, error = false) {
+        const indicador = document.getElementById('connection-status');
+        if (!indicador) return;
+        const escritorio = indicador.querySelector('.status-desktop');
+        const movil = indicador.querySelector('.status-mobile');
+        if (escritorio) escritorio.textContent = mensaje;
+        if (movil) movil.textContent = error ? 'Error' : 'Online';
+        indicador.setAttribute('aria-label', mensaje);
+        indicador.classList.toggle('is-offline', error);
+    }
+
+    async function confirmarSesionGalardones() {
+        // El cliente se crea después del script común; una restauración
+        // comenzada durante la carga puede terminar antes que el cliente exista.
+        if (window.dominoAuthHandoffReady) await window.dominoAuthHandoffReady;
+        let { data, error } = await db.auth.getSession();
+        if (error) throw error;
+        if (!data?.session && window.dominoRestaurarSesionTemporal) {
+            await window.dominoRestaurarSesionTemporal(db);
+            ({ data, error } = await db.auth.getSession());
+            if (error) throw error;
+        }
+        if (!data?.session) {
+            const faltaSesion = new Error('Inicia sesión en el lobby para consultar Galardones.');
+            faltaSesion.code = 'GALARDONES_SESION_REQUERIDA';
+            throw faltaSesion;
+        }
+        return data.session;
+    }
 
     function firmaDatosGalardones(valor) {
         const normalizar = dato => {
@@ -1075,8 +1112,10 @@
 
         if (navigator.onLine === false) return;
 
-        // 2. Traer datos frescos. El Elo se recalcula al cerrar cada partida.
-        await cargarDatosYProcesar();
+        // 2. Traer datos frescos solo si la sesión fue validada.
+        // La lista en caché se conserva durante un fallo de red.
+        const cargaCorrecta = await cargarDatosYProcesar();
+        if (!cargaCorrecta) return;
 
         db.channel('galardones_realtime')
             .on('postgres_changes', { event: '*', schema: 'public', table: 'manos' }, () => {
@@ -1106,25 +1145,49 @@
     }
 
     async function obtenerDatosGalardones() {
+        await confirmarSesionGalardones();
+
         const { data: perfiles, error: errorPerfiles } = await db
             .from('perfiles')
             .select('*');
-
         if (errorPerfiles) throw errorPerfiles;
+        if (!Array.isArray(perfiles) || perfiles.length === 0) {
+            throw new Error('No se recibieron los perfiles del club. Comprueba tu sesión e inténtalo de nuevo.');
+        }
 
-        const { data: manos, error: errorManos } = await db
-            .from('manos')
-            .select('*, mesas(*)')
-            .eq('anulada', false)
-            .order('created_at', { ascending: true });
+        // Leer el historial COMPLETO por páginas explícitas. Supabase limita
+        // las respuestas individuales a 1,000 filas; evitar rankings parciales.
+        const TAMANO_PAGINA = 1000;
+        const manos = [];
+        for (let inicio = 0; inicio < 100000; inicio += TAMANO_PAGINA) {
+            const { data: pagina, error: errorManos } = await db
+                .from('manos')
+                .select('*, mesas(*)')
+                .eq('anulada', false)
+                .order('created_at', { ascending: true })
+                .order('id', { ascending: true })
+                .range(inicio, inicio + TAMANO_PAGINA - 1);
+            if (errorManos) throw errorManos;
+            if (!Array.isArray(pagina)) throw new Error('La consulta de manos devolvió datos inesperados.');
+            manos.push(...pagina);
+            if (pagina.length < TAMANO_PAGINA) break;
+            if (inicio + TAMANO_PAGINA >= 100000) {
+                throw new Error('El historial supera el límite de lectura segura.');
+            }
+        }
 
-        if (errorManos) throw errorManos;
-
-        const parejasRes = await db.from('v_top_10_parejas').select('*');
+        // Vistas complementarias: un error suyo no cancela los premios
+        // que se calculan desde las manos oficiales.
+        let parejasRes = { data: null, error: null };
+        try {
+            parejasRes = await db.from('v_top_10_parejas').select('*');
+        } catch (error) {
+            console.warn('Galardones: vista de parejas no disponible.', error?.message || error);
+        }
 
         return {
-            perfiles: perfiles || [],
-            manos: manos || [],
+            perfiles,
+            manos,
             // Estas vistas son complementarias; si alguna no está disponible,
             // el resto de Galardones sigue funcionando.
             // El diferencial se calcula localmente desde las mismas partidas
@@ -1193,6 +1256,8 @@
                 firmaGalardonesRenderizada = firmaNueva;
                 guardarGalardonesEnCache(datos);
             }
+            estadoCargaGalardones('Datos actualizados');
+            return true;
         } catch (error) {
             console.error('Error al cargar los datos de Galardones:', {
                 message: error?.message || String(error),
@@ -1200,6 +1265,25 @@
                 details: error?.details || null,
                 hint: error?.hint || null
             });
+            const necesitaSesion = error?.code === 'GALARDONES_SESION_REQUERIDA';
+            estadoCargaGalardones(necesitaSesion ? 'Sesión requerida' : 'Error de lectura', true);
+            // Evitar mostrar “Calculando...” indefinidamente si no existe caché.
+            if (!firmaGalardonesRenderizada) {
+                const anual = document.getElementById('cuerpo-ranking-anual');
+                if (anual) {
+                    const mensaje = necesitaSesion
+                        ? 'Vuelve al lobby e inicia sesión para consultar los Galardones.'
+                        : 'No fue posible cargar los datos. Comprueba la conexión y vuelve a abrir Galardones.';
+                    const fila = document.createElement('tr');
+                    const celda = document.createElement('td');
+                    celda.colSpan = 4;
+                    celda.style.textAlign = 'center';
+                    celda.textContent = mensaje;
+                    fila.appendChild(celda);
+                    anual.replaceChildren(fila);
+                }
+            }
+            return false;
         }
     }
 
