@@ -1,5 +1,5 @@
-const CORE_CACHE = 'club-domino-core-v117';
-const RUNTIME_CACHE = 'club-domino-runtime-v117';
+const CORE_CACHE = 'club-domino-core-v118';
+const RUNTIME_CACHE = 'club-domino-runtime-v118';
 
 const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 
@@ -320,7 +320,7 @@ async function inyectarRuntimeResumen(response, url) {
     const html = await response.clone().text();
     if (html.includes('summary-stats-runtime.js')) return response;
 
-    const etiqueta = '<script src="./summary-stats-runtime.js?v=90"></script>';
+    const etiqueta = '<script src="./summary-stats-runtime.js?v=118"></script>';
     const htmlFinal = html.includes('</head>')
         ? html.replace('</head>', `    ${etiqueta}\n</head>`)
         : `${etiqueta}\n${html}`;
