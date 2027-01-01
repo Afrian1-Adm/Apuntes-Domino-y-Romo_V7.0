@@ -521,7 +521,7 @@
 
         if ('serviceWorker' in navigator && esServidorSeguro) {
             window.addEventListener('load', () => {
-                navigator.serviceWorker.register('./sw.js?v=118', {
+                navigator.serviceWorker.register('./sw.js?v=119', {
                     scope: './',
                     updateViaCache: 'none'
                 })
@@ -551,7 +551,7 @@
                     recargaPorActualizacion = true;
 
                     try {
-                        const clave = 'domino_sw_controller_reload_v118';
+                        const clave = 'domino_sw_controller_reload_v119';
                         if (sessionStorage.getItem(clave) === '1') return;
                         sessionStorage.setItem(clave, '1');
                     } catch (_) {}
