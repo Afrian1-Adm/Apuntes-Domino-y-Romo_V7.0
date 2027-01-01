@@ -791,7 +791,8 @@
                     <input id="aviso-titulo" type="text" minlength="5" maxlength="90" value="🎲 Jugada extraordinaria" required>
                 </label>
                 <label class="aviso-campo aviso-campo--ancho">Mensaje
-                    <textarea id="aviso-mensaje" minlength="10" maxlength="500" rows="3" placeholder="Ejemplo: Hoy tenemos una jugada extraordinaria. Hora: ... Lugar: ... ¡Te esperamos!" required></textarea>
+                    <textarea id="aviso-mensaje" minlength="10" maxlength="2000" rows="3" placeholder="Ejemplo: Hoy tenemos una jugada extraordinaria. Hora: ... Lugar: ... ¡Te esperamos!" required></textarea>
+<span class="aviso-ayuda" id="aviso-contador" aria-live="polite">0 / 2000 caracteres</span>
                 </label>
             </div>
             <div class="aviso-preview" aria-live="polite">
@@ -2373,8 +2374,10 @@
   let tituloAutomatico = true;
 
   function actualizarPreview() {
+    const mensaje = porId('aviso-mensaje').value;
     texto('aviso-preview-titulo', porId('aviso-titulo').value.trim() || 'Título del aviso');
-    texto('aviso-preview-mensaje', porId('aviso-mensaje').value.trim() || 'Escribe el mensaje que recibirán los jugadores.');
+    texto('aviso-preview-mensaje', mensaje.trim() || 'Escribe el mensaje que recibirán los jugadores.');
+    texto('aviso-contador', mensaje.length + ' / 2000 caracteres');
   }
 
   async function cargarDestinatarios() {
@@ -2435,9 +2438,9 @@
     const titulo = porId('aviso-titulo').value.trim();
     const mensaje = porId('aviso-mensaje').value.trim();
     if (!TITULOS[tipo] || titulo.length < 5 || titulo.length > 90 ||
-        mensaje.length < 10 || mensaje.length > 500) {
+        mensaje.length < 10 || mensaje.length > 2000) {
       porId('aviso-estado').dataset.estado = 'error';
-      texto('aviso-estado', 'Revisa el título y el mensaje antes de enviar.');
+      texto('aviso-estado', 'Revisa el título y el mensaje (máximo 2000 caracteres) antes de enviar.');
       return;
     }
 
