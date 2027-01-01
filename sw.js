@@ -1,5 +1,5 @@
-const CORE_CACHE = 'club-domino-core-v118';
-const RUNTIME_CACHE = 'club-domino-runtime-v118';
+const CORE_CACHE = 'club-domino-core-v119';
+const RUNTIME_CACHE = 'club-domino-runtime-v119';
 
 const SUPABASE_SDK_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 
